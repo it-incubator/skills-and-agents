@@ -176,6 +176,49 @@ If something genuinely deploys independently (e.g. micro-frontend via Module Fed
 - Show external systems / databases / sibling containers as `System_Ext`, `ContainerDb`, `Container` at the top of the file (not inside the boundary) so cross-container relations have endpoints
 - Components are NOT separately deployable
 - Show relationships between components, and to external systems / databases / sibling containers
+- Ports, dependency injection and the composition root follow **Inversion of control on C3** below
+
+### Inversion of control on C3: ports and the composition root
+
+C3 shows who calls whom at runtime. How a dependency gets wired (an interface/port, DI, a composition root that sets it) is a code-level detail and belongs to level 4 (`c4-code`).
+
+**Default — the port has exactly one production implementation:**
+
+- Do **not** draw the port, the composition root, or `implements` arrows.
+- Draw a plain call from the consumer straight to the implementation: `Rel(get_weather_uc, weather_api_adapter, "getCurrentWeather(city)")`.
+- Mention the port in text only: the implementation's tech slot (`"TypeScript object literal, implements WeatherProvider port"`) and, if useful, the consumer's description (`"property weatherProvider, set by the composition root"`).
+- Test fakes, mocks and dev-only stubs never count as implementations.
+
+**Exception — the port has several production implementations,** and DI / the composition root decides which one works. Any of these triggers it:
+
+- one implementation is chosen at startup by env, config or a feature flag — an alternative production adapter existing in the code is already an architectural decision, even if it is switched off right now;
+- implementations are switched at runtime (fallback on error, feature flag, A/B, per region or plan);
+- several implementations work at the same time (fan-out, composite).
+
+In the exception, draw all of it:
+
+1. **The port** as an abstraction: the `port` tag (white octagon), name prefixed with `«interface»`, tech slot `port, <language> interface`.
+2. **Consumer → port** — a normal `Rel` (a call).
+3. **Every implementation → port** — a UML realization arrow `..|>` labelled `implements`, not `Rel` (a `Rel` reads as a call).
+4. **The composition root** as a component, with arrows **only for this port**: to the consumer (`sets property <name>`) and to each implementation, with the **selection condition in the arrow label** (`if WEATHER_PROVIDER=weatherapi`, `on error of primary`, `always (fan-out)`). Wiring of other single-implementation ports is not drawn.
+5. **A selector component** that itself implements the port and picks or combines the adapters inside (e.g. `fallbackWeatherProvider`) is a normal component: draw it as one more implementation (`..|>` to the port) with call arrows to the adapters it uses. The composition root then wires only the selector.
+
+```plantuml
+AddElementTag("port", $bgColor="#FFFFFF", $fontColor="#0B4884", $borderColor="#0B4884", $shape=EightSidedShape(), $legendText="port (interface, no code)")
+
+Component(composition_root, "Composition Root", "TypeScript module", "Wires ports to implementations on startup")
+Component(get_weather_uc, "Get Weather Use Case", "TypeScript object literal", "Asks weatherProvider for the current weather")
+Component(weather_port, "«interface» WeatherProvider", "port, TypeScript interface", "getCurrentWeather(city) → CurrentWeather", $tags="port")
+Component(weatherapi_adapter, "WeatherAPI Adapter", "TypeScript object literal", "Maps WeatherAPI.com responses to CurrentWeather")
+Component(openmeteo_adapter, "Open-Meteo Adapter", "TypeScript object literal", "Maps Open-Meteo responses to CurrentWeather")
+
+Rel(get_weather_uc, weather_port, "getCurrentWeather(city)")
+weatherapi_adapter ..|> weather_port : implements
+openmeteo_adapter ..|> weather_port : implements
+Rel(composition_root, get_weather_uc, "sets property weatherProvider")
+Rel(composition_root, weatherapi_adapter, "if WEATHER_PROVIDER=weatherapi")
+Rel(composition_root, openmeteo_adapter, "if WEATHER_PROVIDER=openmeteo")
+```
 
 ---
 
@@ -266,6 +309,8 @@ Before finishing, verify:
 - [ ] Level 3: One file per controlled container, in `<container-slug>/c4-3-component.puml`
 - [ ] Level 3: Modules used only for genuine feature-area grouping, via `Boundary(..., "Module")`
 - [ ] Level 3: No module is also a top-level container in C2
+- [ ] Level 3: A port with one production implementation has no port element, no composition root and no `implements` arrow — the consumer calls the implementation directly
+- [ ] Level 3: A port with several production implementations shows the port (`port` tag), every implementation with `..|>`, and the composition root with the selection condition on each arrow
 - [ ] No managed/external services have component diagrams
 - [ ] All files render independently
 - [ ] Every `.puml` was rendered to PNG to verify syntax, and the PNGs were deleted afterward
